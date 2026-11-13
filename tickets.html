@@ -1153,8 +1153,9 @@
 
       const assignSel = document.getElementById('detail-assign-select');
       assignSel.innerHTML = '<option value="">— เลือก IT Staff —</option>' +
-        staff.filter(s => s.role !== 'IT_MANAGER' || isManager()).map(s =>
-          `<option value="${s.email}" ${s.email===t.assigned_to?'selected':''}>${s.display_name}</option>`
+        // [Fix 2026-11-13] IT Staff มอบหมายงานให้ Manager ได้ (เดิมกรองชื่อ IT_MANAGER ออกเมื่อผู้ใช้ไม่ใช่ Manager)
+        staff.map(s =>
+          `<option value="${s.email}" ${s.email===t.assigned_to?'selected':''}>${s.display_name}${s.role === 'IT_MANAGER' ? ' (Manager)' : ''}</option>`
         ).join('');
 
       document.getElementById('detail-resolution-input').value = t.resolution || '';
