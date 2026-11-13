@@ -1154,7 +1154,8 @@
       const assignSel = document.getElementById('detail-assign-select');
       assignSel.innerHTML = '<option value="">— เลือก IT Staff —</option>' +
         // [Fix 2026-11-13] IT Staff มอบหมายงานให้ Manager ได้ (เดิมกรองชื่อ IT_MANAGER ออกเมื่อผู้ใช้ไม่ใช่ Manager)
-        staff.map(s =>
+        // [Fix 2026-11-13b] ซ่อนบัญชีระบบ it@ (TCP System) จากรายการมอบหมายงาน — ยกเว้นใบที่มอบหมายให้บัญชีนี้อยู่แล้ว
+        staff.filter(s => String(s.email).toLowerCase() !== 'it@tcpharmachem.com' || s.email === t.assigned_to).map(s =>
           `<option value="${s.email}" ${s.email===t.assigned_to?'selected':''}>${s.display_name}${s.role === 'IT_MANAGER' ? ' (Manager)' : ''}</option>`
         ).join('');
 
