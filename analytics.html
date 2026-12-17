@@ -15,6 +15,19 @@
                       border-bottom:2px solid transparent; margin-bottom:-2px; white-space:nowrap; transition:all .2s; }
     .analytics-tab.active { color:var(--primary); border-bottom-color:var(--primary); }
     .analytics-tab:hover  { color:var(--primary); }
+    /* [Feat 2026-12-17] WL-0153 — แท็บ 🎯 KPI รายเดือน */
+    .kpi-year-table th, .kpi-year-table td { text-align:center; white-space:nowrap; }
+    .kpi-year-table td:first-child, .kpi-year-table th:first-child { text-align:left; }
+    .kpi-cell { cursor:pointer; font-weight:700; }
+    .kpi-cell:hover { outline:2px solid var(--primary); outline-offset:-2px; }
+    .kpi-sel { outline:2px solid var(--primary); outline-offset:-2px; }
+    .kpi-none { color:var(--text-muted); }
+    .kpi-s5, .kpi-s4 { background:#caecc8; color:#1b4d1e; font-weight:700; }
+    .kpi-s3, .kpi-s2 { background:#f9dca4; color:#6b4a00; font-weight:700; }
+    .kpi-s1 { background:#f9bebe; color:#7a1f1f; font-weight:700; }
+    [data-theme="dark"] .kpi-s5, [data-theme="dark"] .kpi-s4 { background:#2f5b33; color:#d8f5d6; }
+    [data-theme="dark"] .kpi-s3, [data-theme="dark"] .kpi-s2 { background:#6b5420; color:#fde9bf; }
+    [data-theme="dark"] .kpi-s1 { background:#6b2e2e; color:#fbd5d5; }
     .section { display:none; }
     .section.active { display:block; }
     .report-card { background:var(--surface); border:1px solid var(--border); border-radius:12px;
@@ -133,6 +146,7 @@
         <div class="analytics-tab active" onclick="switchSection('overview',this)">📊 ภาพรวม</div>
         <div class="analytics-tab" onclick="switchSection('sla',this)">⏱️ SLA</div>
         <div class="analytics-tab" onclick="switchSection('team',this)">👥 ทีม</div>
+        <div class="analytics-tab" onclick="switchSection('kpi',this)">🎯 KPI รายเดือน</div>
         <div class="analytics-tab" onclick="switchSection('ai',this)">🤖 AI Analytics</div>
         <div class="analytics-tab" onclick="switchSection('executive',this)">👔 Executive Summary</div>
       </div>
@@ -274,6 +288,27 @@
             </table>
           </div>
         </div>
+      </div>
+
+      <!-- ── SECTION: KPI รายเดือน — [Feat 2026-12-17] WL-0153 ───────── -->
+      <!-- คะแนน KPI Ticket SLA: นับ Ticket ตาม "วันที่ปิด" แยกผู้รับผิดชอบ · ไม่ขึ้นกับช่องช่วงเวลาด้านบน -->
+      <div id="section-kpi" class="section">
+        <div class="report-card">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+            <h4 style="margin:0">🎯 คะแนน KPI Ticket SLA รายเดือน</h4>
+            <label class="fs-13 fw-600" style="margin-left:auto">ปี</label>
+            <select class="form-control" id="kpi-year" style="width:110px" onchange="_kpiYear=parseInt(this.value,10);_kpiMonth=null;renderKpiSection()"></select>
+            <button class="btn btn-secondary btn-sm" onclick="exportKpiCsv()">📊 Export Excel</button>
+          </div>
+          <div class="table-wrapper">
+            <table class="kpi-year-table" style="width:100%">
+              <thead id="kpi-year-thead"></thead>
+              <tbody id="kpi-year-tbody"></tbody>
+            </table>
+          </div>
+          <div class="text-muted fs-12" style="margin-top:8px;line-height:1.6" id="kpi-legend"></div>
+        </div>
+        <div class="report-card" style="margin-top:20px" id="kpi-detail"></div>
       </div>
 
       <!-- ── SECTION: AI ANALYTICS ──────────────────────── -->
@@ -538,6 +573,7 @@
       try { renderSLASection(filtered); }                          catch(e) { console.error('[renderSLASection]',       e); }
       try { renderSLAv2Section(analyticsData.sla_v2); }            catch(e) { console.error('[renderSLAv2Section]',     e); }
       try { renderTeamSection(filtered); }                         catch(e) { console.error('[renderTeamSection]',      e); }
+      try { renderKpiSection(); }                                  catch(e) { console.error('[renderKpiSection]',       e); }   // [Feat 2026-12-17] WL-0153
       try { renderRejectSection(analyticsData); }                   catch(e) { console.error('[renderRejectSection]',    e); }
       try { renderAISection(analyticsData, kbData); }              catch(e) { console.error('[renderAISection]',        e); }
       try { await renderExecutiveSection(filtered, analyticsData); } catch(e) { console.error('[renderExecutiveSection]', e); }
@@ -556,6 +592,129 @@
     document.querySelectorAll('.analytics-tab').forEach(t => t.classList.remove('active'));
     document.getElementById('section-' + name).classList.add('active');
     el.classList.add('active');
+  }
+
+  // ── KPI รายเดือน — [Feat 2026-12-17] WL-0153 ─────────────────────────────
+  // คะแนน KPI Ticket SLA ต่อคนต่อเดือน สำหรับกรอก KPI Dashboard
+  //   นับ Ticket ที่ status = Done ตาม "วันที่ปิด" (closed_at) แยกตามผู้รับผิดชอบ (assigned_to)
+  //   % = Met ÷ (Met + Breached) × 100 → แปลงเป็นคะแนนตาม KPI_TICKET_SLA_RULES
+  //   ไม่นับ: Ticket ที่ถูกลบ (backend ตัดออก) · Ticket ทดสอบ (ตัดใน loadAnalytics) · ไม่มีผู้รับผิดชอบ
+  //   ใช้ allTickets (ไม่ใช่ filtered) → ไม่ขึ้นกับช่องช่วงเวลาด้านบนที่กรองตามวันที่เปิด
+  // เกณฑ์คะแนน (แก้ที่นี่ที่เดียว) — อ่านจากบนลงล่าง ได้ข้อแรกที่ % ≥ min
+  const KPI_TICKET_SLA_RULES = [
+    { min: 98, score: 5 },
+    { min: 96, score: 4 },
+    { min: 95, score: 3 },
+    { min: 90, score: 2 },
+    { min: 0,  score: 1 }
+  ];
+  // เริ่มนับตั้งแต่ระบบ Ticket ใช้งานจริง (7 ส.ค. 2026) — ก่อนหน้านั้นใช้ Monday.com · Ticket มิ.ย./ก.ค. เป็นช่วงทดลอง
+  const KPI_TICKET_SLA_START = new Date(2026, 7, 1);
+  const KPI_MONTHS = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+  let _kpiYear = null, _kpiMonth = null, _kpiCache = null;
+
+  function _kEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function _kDate(v) {
+    if (!v) return null;
+    if (v instanceof Date) return isNaN(v.getTime()) ? null : v;
+    const s = String(v);
+    const m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2}) (\d{1,2}):(\d{2})/);   // ข้อความจากชีต เช่น 2026-11-04 9:29:27
+    if (m) return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+    const d = new Date(s);                                                    // ISO จาก API
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function _kFmt(d) { const p = n => String(n).padStart(2, '0'); return d ? `${p(d.getDate())}/${p(d.getMonth()+1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}` : ''; }
+  function kpiScore(pct) { for (const r of KPI_TICKET_SLA_RULES) if (pct >= r.min) return r.score; return 1; }
+
+  function buildKpiData_(year) {
+    const people = {}, skip = {}, list = [];
+    (allTickets || []).forEach(t => {
+      if (!t || t.status !== 'Done') return;
+      const d = _kDate(t.closed_at);
+      if (!d || d.getFullYear() !== year || d < KPI_TICKET_SLA_START) return;
+      const m = d.getMonth();
+      const em = String(t.assigned_to || '').toLowerCase().trim();
+      const ok = t.sla_status === 'Met' || t.sla_status === 'Breached';
+      list.push({ t, d, m, counted: !!em && ok });
+      if (!em || !ok) { skip[m] = (skip[m] || 0) + 1; return; }
+      const p = people[em] || (people[em] = { email: em, name: t.assigned_name || em.split('@')[0], months: {} });
+      const c = p.months[m] || (p.months[m] = { met: 0, closed: 0, breached: [] });
+      c.closed++;
+      if (t.sla_status === 'Met') c.met++; else c.breached.push(t);
+    });
+    return { people: Object.values(people).sort((a, b) => String(a.name).localeCompare(String(b.name))), skip, list };
+  }
+
+  function renderKpiSection() {
+    const sel = document.getElementById('kpi-year');
+    if (!sel) return;
+    const now = new Date();
+    const years = [...new Set((allTickets || []).filter(t => t && t.status === 'Done')
+      .map(t => { const d = _kDate(t.closed_at); return d ? d.getFullYear() : null; }).filter(Boolean))];
+    if (!years.includes(now.getFullYear())) years.push(now.getFullYear());
+    years.sort((a, b) => b - a);
+    if (_kpiYear === null || !years.includes(_kpiYear)) _kpiYear = years[0];
+    sel.innerHTML = years.map(y => `<option value="${y}"${y === _kpiYear ? ' selected' : ''}>${y}</option>`).join('');
+
+    _kpiCache = buildKpiData_(_kpiYear);
+    const partialM = (_kpiYear === now.getFullYear()) ? now.getMonth() : -1;
+    document.getElementById('kpi-year-thead').innerHTML = '<tr><th>ผู้รับผิดชอบ</th>' +
+      KPI_MONTHS.map((n, i) => `<th>${n}${i === partialM ? '*' : ''}</th>`).join('') + '<th>เฉลี่ย</th></tr>';
+    document.getElementById('kpi-year-tbody').innerHTML = _kpiCache.people.map(p => {
+      let sum = 0, n = 0;
+      const tds = KPI_MONTHS.map((_, i) => {
+        const c = p.months[i];
+        if (!c || !c.closed) return '<td class="kpi-none">–</td>';
+        const pct = c.met / c.closed * 100, sc = kpiScore(pct);
+        if (i !== partialM) { sum += sc; n++; }
+        return `<td class="kpi-cell kpi-s${sc}${_kpiMonth === i ? ' kpi-sel' : ''}" onclick="selectKpiMonth(${i})" title="${c.met} / ${c.closed} = ${pct.toFixed(1)}%">${sc}${i === partialM ? '*' : ''}</td>`;
+      }).join('');
+      return `<tr><td class="fw-600">${_kEsc(p.name)}</td>${tds}<td>${n ? (sum / n).toFixed(2) : '–'}</td></tr>`;
+    }).join('') || `<tr><td colspan="14" class="text-center text-muted" style="padding:24px">ยังไม่มี Ticket ที่ปิดในปี ${_kpiYear}</td></tr>`;
+    document.getElementById('kpi-legend').innerHTML =
+      'นับ Ticket ที่ปิดในเดือนนั้น (ตามวันที่ปิด) แยกผู้รับผิดชอบ · % = ทัน ÷ ปิดทั้งหมด · คะแนน ' +
+      KPI_TICKET_SLA_RULES.map((r, i) => { const hi = i ? KPI_TICKET_SLA_RULES[i-1].min : null;
+        return `${r.score} = ${hi === null ? '≥ ' + r.min + '%' : (r.min ? r.min + '–' + (hi - 0.1).toFixed(1) + '%' : '< ' + hi + '%')}`; }).join(' · ') +
+      '<br>เริ่มนับ ' + KPI_MONTHS[KPI_TICKET_SLA_START.getMonth()] + ' ' + KPI_TICKET_SLA_START.getFullYear() + ' (ก่อนหน้านั้นใช้ Monday.com) · สี: เขียว = 4–5 · เหลือง = 2–3 · แดง = 1 · * = เดือนที่ยังไม่จบ (ค่าชั่วคราว ไม่รวมในค่าเฉลี่ย) · คลิกช่องคะแนนเพื่อดูรายละเอียด';
+    renderKpiDetail();
+  }
+
+  function selectKpiMonth(m) { _kpiMonth = m; renderKpiSection(); }
+
+  function renderKpiDetail() {
+    const box = document.getElementById('kpi-detail');
+    if (!box || !_kpiCache) return;
+    if (_kpiMonth === null) { box.innerHTML = '<div class="text-muted fs-13">คลิกช่องคะแนนในตารางด้านบน เพื่อดูรายละเอียดของเดือนนั้น</div>'; return; }
+    const rows = _kpiCache.people.filter(p => p.months[_kpiMonth] && p.months[_kpiMonth].closed).map(p => {
+      const c = p.months[_kpiMonth], pct = c.met / c.closed * 100, sc = kpiScore(pct);
+      const br = c.breached.map(t => `<a href="tickets.html?id=${encodeURIComponent(t.ticket_id)}">${_kEsc(t.ticket_id)}</a> <span class="text-muted">(${_kEsc(t.priority || '')})</span>`).join('<br>') || '–';
+      return `<tr><td class="fw-600">${_kEsc(p.name)}</td><td>${c.met} / ${c.closed}</td><td>${pct.toFixed(1)}%</td><td class="kpi-s${sc}" style="text-align:center">${sc}</td><td>${br}</td></tr>`;
+    }).join('');
+    box.innerHTML = `<h4>รายละเอียด ${KPI_MONTHS[_kpiMonth]} ${_kpiYear}</h4>
+      <div class="table-wrapper"><table style="width:100%"><thead><tr><th>ผู้รับผิดชอบ</th><th>ทัน / ปิด</th><th>%</th><th>คะแนน</th><th>Ticket ที่เกินกำหนด</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="5" class="text-center text-muted" style="padding:16px">ไม่มีข้อมูล</td></tr>'}</tbody></table></div>
+      <div class="text-muted fs-12" style="margin-top:8px">ไม่นับในเดือนนี้ (ไม่มีผู้รับผิดชอบ หรือไม่มีผล SLA): ${_kpiCache.skip[_kpiMonth] || 0} ใบ</div>`;
+  }
+
+  function exportKpiCsv() {
+    if (!_kpiCache) return;
+    const rows = [['คะแนน KPI Ticket SLA ปี ' + _kpiYear + ' (นับตามวันที่ปิด)'], [],
+      ['เดือน','ผู้รับผิดชอบ','ทัน (Met)','ปิดทั้งหมด','% ทันเวลา','คะแนน','Ticket ที่เกินกำหนด']];
+    KPI_MONTHS.forEach((n, i) => _kpiCache.people.forEach(p => {
+      const c = p.months[i]; if (!c || !c.closed) return;
+      const pct = c.met / c.closed * 100;
+      rows.push([n + ' ' + _kpiYear, p.name, c.met, c.closed, pct.toFixed(1), kpiScore(pct), c.breached.map(t => t.ticket_id).join(' ')]);
+    }));
+    rows.push([], ['รายการ Ticket ที่ปิดในปี ' + _kpiYear],
+      ['เลข Ticket','เรื่อง','ผู้รับผิดชอบ','เดือนที่ปิด','วันที่เปิด','วันที่ปิด','ความเร่งด่วน','ประเภท','ผล SLA','นับใน KPI']);
+    _kpiCache.list.slice().sort((a, b) => a.d - b.d).forEach(x => rows.push([
+      x.t.ticket_id, x.t.title, x.t.assigned_name || '(ไม่มีผู้รับผิดชอบ)', KPI_MONTHS[x.m], _kFmt(_kDate(x.t.created_at)), _kFmt(x.d),
+      x.t.priority, x.t.ticket_type, x.t.sla_status, x.counted ? 'นับ' : 'ไม่นับ']));
+    const csv = rows.map(r => r.map(c => '"' + (c == null ? '' : c).toString().replace(/"/g, '""') + '"').join(',')).join('\n');
+    const a = document.createElement('a');
+    a.href = 'data:text/csv;charset=utf-8,\uFEFF' + encodeURIComponent(csv);
+    a.download = 'tcp_kpi_ticket_sla_' + _kpiYear + '.csv';
+    a.click();
   }
 
   // ── OVERVIEW ────────────────────────────────────────────────
