@@ -282,7 +282,7 @@
     </div>
     <div class="modal-header">
       <span class="modal-title" id="detail-modal-title">รายละเอียด Ticket</span>
-      <!-- [Feat 2026-09-28] Export PDF — IT_MANAGER เท่านั้น (ซ่อน/แสดงใน renderTicketDetail) -->
+      <!-- [Feat 2026-09-28] Export PDF — IT_STAFF + IT_MANAGER ตั้งแต่ 2026-12-17 (WL-0154) (ซ่อน/แสดงใน renderTicketDetail) -->
       <button class="btn btn-secondary btn-sm" id="detail-export-btn" style="display:none;margin-left:auto;margin-right:10px" onclick="openExportModal()">📄 Export PDF</button>
       <button class="modal-close" onclick="closeModal('ticket-detail-modal')">×</button>
     </div>
@@ -605,7 +605,7 @@
   </div>
 </div>
 
-<!-- [Feat 2026-09-28] Export Ticket เป็น PDF (+ ZIP ไฟล์แนบ) — IT_MANAGER เท่านั้น -->
+<!-- [Feat 2026-09-28] Export Ticket เป็น PDF (+ ZIP ไฟล์แนบ) — IT_STAFF + IT_MANAGER (WL-0154) · ประวัติการแก้ไข = Manager เท่านั้น -->
 <div class="modal-overlay" id="export-ticket-modal">
   <div class="modal" style="max-width:460px">
     <div class="modal-header">
@@ -973,7 +973,7 @@
   function renderTicketDetail(t, staff) {
     document.getElementById('detail-modal-title').textContent = t.ticket_id;
     const exBtn = document.getElementById('detail-export-btn');
-    if (exBtn) exBtn.style.display = isManager() ? '' : 'none';
+    if (exBtn) exBtn.style.display = isITStaff() ? '' : 'none';   // [Feat 2026-12-17] WL-0154: IT_STAFF ใช้ได้ด้วย
     document.getElementById('detail-title').textContent = t.title;
 
     // Meta
@@ -1923,7 +1923,7 @@
   function _exSize(b) { if (!b) return ''; return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
 
   function openExportModal() {
-    if (!isManager() || !currentTicket) return;
+    if (!isITStaff() || !currentTicket) return;   // [Feat 2026-12-17] WL-0154
     const t  = currentTicket;
     const nA = _exParse(t.attachment_urls).length;
     const nC = _exParse(t.completion_image_urls).length;
@@ -1932,7 +1932,7 @@
     set('ex-files',      nA > 0, nA === 0);
     set('ex-rootcause',  false, !t.root_cause);
     set('ex-chat',       false, false);
-    set('ex-audit',      false, false);
+    set('ex-audit',      false, !isManager());   // [Feat 2026-12-17] WL-0154: ประวัติการแก้ไข = Manager เท่านั้น
     set('ex-zip-attach', nA > 0, nA === 0);
     set('ex-zip-comp',   false, nC === 0);
     document.getElementById('ex-files-count').textContent      = '(' + nA + ' ไฟล์)';
@@ -1955,7 +1955,7 @@
 
   async function runExport() {
     const t = currentTicket;
-    if (!t || !isManager()) return;
+    if (!t || !isITStaff()) return;   // [Feat 2026-12-17] WL-0154
     const on  = id => { const el = document.getElementById(id); return !!(el && el.checked && !el.disabled); };
     const opt = { resolution:on('ex-resolution'), files:on('ex-files'), rootcause:on('ex-rootcause'),
                   chat:on('ex-chat'), audit:on('ex-audit'), zipA:on('ex-zip-attach'), zipC:on('ex-zip-comp') };
@@ -2096,7 +2096,7 @@ footer{margin-top:18px;border-top:1px solid #c9d3de;padding-top:6px;font-size:11
 <div class="tid"><div class="lbl">Ticket ID</div><div class="val">${e(t.ticket_id)}</div></div></header>
 <h1>${e(t.title)}</h1><div class="summary">${summ}</div>
 ${secs.join('\n')}
-<footer><span>Export โดย ${e(u.display_name || u.email || '-')} (IT_MANAGER) · ${nowTxt}</span><span>TCP Smart IT Desk</span></footer>
+<footer><span>Export โดย ${e(u.display_name || u.email || '-')} (${e(u.role || '-')}) · ${nowTxt}</span><span>TCP Smart IT Desk</span></footer>
 </div></body></html>`;
   }
 
