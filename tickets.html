@@ -321,7 +321,7 @@
           <div id="tab-info">
             <div class="form-group">
               <div class="form-label text-muted">รายละเอียดปัญหา</div>
-              <div id="detail-description" style="font-size:14px;line-height:1.7;padding:12px;background:var(--surface-alt);border-radius:8px"></div>
+              <div id="detail-description" style="font-size:14px;line-height:1.7;padding:12px;background:var(--surface-alt);border-radius:8px;white-space:pre-line;word-break:break-word"></div><!-- [Feat 2026-12-18] WL-0156: แสดงการขึ้นบรรทัด -->
             </div>
             <div id="resolution-section" style="display:none">
               <div class="form-group">
@@ -970,6 +970,24 @@
     }
   }
 
+  // [Feat 2026-12-18] WL-0156 — จัดรายละเอียดปัญหาให้อ่านง่าย (แก้แค่ตอนแสดงผล ข้อมูลในชีตไม่เปลี่ยน)
+  //   1) ข้อความที่ผู้ใช้เว้นบรรทัดมาแล้ว → แสดงตามนั้น (CSS white-space:pre-line)
+  //   2) ข้อความยาว > 100 ตัวอักษรที่ไม่มีการเว้นบรรทัด → ขึ้นบรรทัดใหม่ตรง " // ", หลัง ! ?,
+  //      หลังจุดจบประโยค (คำก่อนจุดยาว ≥ 3 ตัว จึงไม่ตัดตัวย่อ พ.ย. / น. / ทศนิยม) และก่อนข้อ "1." "2)"
+  //   3) แปลง &quot; &amp; &#39; &lt; &gt; ที่ติดมาในข้อมูลเป็นตัวอักษรจริง
+  function formatDescription_(s) {
+    let t = String(s == null ? '' : s)
+      .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+      .replace(/\r\n?/g, '\n').trim();
+    if (t.indexOf('\n') !== -1 || t.length <= 100) return t;
+    return t
+      .replace(/\s*\/\/\s*/g, '\n')
+      .replace(/([!?])\s+/g, '$1\n')
+      .replace(/([^\s.]{3,})\.\s+/g, '$1.\n')
+      .replace(/\s+(?=\d{1,2}[.)]\s)/g, '\n')
+      .replace(/\n{2,}/g, '\n').trim();
+  }
+
   function renderTicketDetail(t, staff) {
     document.getElementById('detail-modal-title').textContent = t.ticket_id;
     const exBtn = document.getElementById('detail-export-btn');
@@ -996,8 +1014,8 @@
       ${t.assigned_name ? `<div class="detail-meta-item"><div class="detail-meta-label">ผู้รับผิดชอบ</div><div class="detail-meta-value">${t.assigned_name}</div></div>` : ''}
     `;
 
-    // Description
-    document.getElementById('detail-description').textContent = t.description;
+    // Description — [Feat 2026-12-18] WL-0156: ขึ้นบรรทัดตามที่พิมพ์ + ตัดบรรทัดอัตโนมัติ (formatDescription_)
+    document.getElementById('detail-description').textContent = formatDescription_(t.description);
 
     // Resolution — [Fix Bug] ต้องมี else เพื่อ reset DOM เมื่อ ticket ใหม่ไม่มี resolution
     // ถ้าไม่มี else: resolution ของ ticket ก่อนหน้าจะค้างอยู่ใน DOM และแสดงใน ticket อื่นทุกตัว
@@ -1010,7 +1028,10 @@
     }
 
     // AI suggestion — [Fix Bug] reset เช่นเดียวกัน
-    if (t.ai_suggested_solution) {
+    // [Feat 2026-12-18] WL-0155: ซ่อนช่อง "🤖 AI แนะนำ" เสมอ — ไม่ได้ใช้ AI จริง (คัดลอกผลการแก้ไขของ Ticket
+    //   ที่มีคำซ้ำกันมากที่สุดตอนเปิด Ticket) ผลมักไม่เกี่ยวข้อง → ใช้แท็บ 🔍 คล้ายกัน แทน · ข้อมูลในชีตยังเก็บไว้
+    const SHOW_AI_SUGGESTION = false;
+    if (SHOW_AI_SUGGESTION && t.ai_suggested_solution) {
       document.getElementById('ai-suggestion-section').style.display = 'block';
       document.getElementById('detail-ai-suggestion').textContent = t.ai_suggested_solution;
     } else {
