@@ -326,7 +326,7 @@
             <div id="resolution-section" style="display:none">
               <div class="form-group">
                 <div class="form-label text-muted">วิธีแก้ไข</div>
-                <div id="detail-resolution" style="font-size:14px;line-height:1.7;padding:12px;background:#e6f4ea;border-radius:8px;color:#137333"></div>
+                <div id="detail-resolution" style="font-size:14px;line-height:1.7;padding:12px;background:#e6f4ea;border-radius:8px;color:#137333;white-space:pre-line;word-break:break-word"></div><!-- [Feat 2026-12-18] WL-0157: แสดงการขึ้นบรรทัด -->
               </div>
             </div>
             <div id="ai-suggestion-section" style="display:none" class="alert alert-info mb-16">
@@ -1021,7 +1021,7 @@
     // ถ้าไม่มี else: resolution ของ ticket ก่อนหน้าจะค้างอยู่ใน DOM และแสดงใน ticket อื่นทุกตัว
     if (t.resolution) {
       document.getElementById('resolution-section').style.display = 'block';
-      document.getElementById('detail-resolution').textContent = t.resolution;
+      document.getElementById('detail-resolution').textContent = formatDescription_(t.resolution);   // [Feat 2026-12-18] WL-0157
     } else {
       document.getElementById('resolution-section').style.display = 'none';
       document.getElementById('detail-resolution').textContent = '';
